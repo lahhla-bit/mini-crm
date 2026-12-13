@@ -1,0 +1,61 @@
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: minicrm
+      POSTGRES_USER: minicrm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - database-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U minicrm -d minicrm"]
+      interval: 5s
+      retries: 10
+
+  storage:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: azurite-blob --blobHost 0.0.0.0 --location /data --skipApiVersionCheck --disableProductStyleUrl
+    ports:
+      - "127.0.0.1:10000:10000"
+    volumes:
+      - storage-data:/data
+
+  api:
+    build: ./backend
+    restart: on-failure
+    depends_on:
+      database:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Database: Host=database;Database=minicrm;Username=minicrm;Password=${POSTGRES_PASSWORD};GSS Encryption Mode=Disable
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?}
+      Storage__ConnectionString: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://storage:10000/devstoreaccount1;
+      Storage__PublicEndpoint: http://localhost:10000
+      Auth__SecureCookie: "false"
+      Proxy__KnownNetwork: 172.28.0.0/16
+      Database__ApplyMigrations: "true"
+      Seed__Enabled: "true"
+      Seed__AdminPassword: ${SEED_ADMIN_PASSWORD:?}
+      Seed__UserPassword: ${SEED_USER_PASSWORD:?}
+
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:3000:8080"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
+volumes:
+  database-data:
+  storage-data:
